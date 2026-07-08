@@ -85,6 +85,7 @@ class MediaItemSummary(BaseModel):
     output_path: str | None
     status: str
     strm_files: list[StrmFileResponse] = Field(default_factory=list)
+    strm_job_id: int | None = None
     error_message: str | None = None
     pickcode: str | None = None
     filename: str | None = None
@@ -113,3 +114,25 @@ class DashboardStats(BaseModel):
     strm_failed: int
     recent_errors: list[WebhookEventSummary] = Field(default_factory=list)
     recent_media: list[MediaItemSummary] = Field(default_factory=list)
+
+
+class WebhookEventDetail(WebhookEventSummary):
+    event_type: str | None = None
+    headers: dict[str, object] = Field(default_factory=dict)
+    raw_body: str
+    parsed_payload: dict[str, object] = Field(default_factory=dict)
+    linked_media_status: str | None = None
+
+
+class MediaItemDetail(MediaItemSummary):
+    webhook_event_id: int | None = None
+
+
+class SystemStatusResponse(BaseModel):
+    app_name: str
+    version: str
+    python_version: str
+    database_path: str
+    strm_output_dir: str
+    secret_initialized: bool
+    config_summary: dict[str, str] = Field(default_factory=dict)

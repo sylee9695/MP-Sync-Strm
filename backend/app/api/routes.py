@@ -1,4 +1,5 @@
 import json
+import platform
 from datetime import date, datetime, time, timezone
 from typing import Annotated
 
@@ -6,6 +7,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, s
 from sqlmodel import Session, func, select
 
 from app.api.deps import get_current_user
+from app.core.config import settings
 from app.core.security import create_access_token, hash_password, verify_password
 from app.db.session import get_session
 from app.models.entities import EmbyJob, MediaItem, NotificationLog, StrmFile, StrmJob, User, WebhookEvent
@@ -14,16 +16,19 @@ from app.schemas.api import (
     DashboardStats,
     DeleteResponse,
     LoginRequest,
+    MediaItemDetail,
     MediaItemSummary,
     PaginatedMediaItems,
     PaginatedWebhookEvents,
     PasswordUpdateRequest,
     ProfileUpdateRequest,
     SettingsPayload,
+    SystemStatusResponse,
     StrmFileResponse,
     TestResponse,
     TokenResponse,
     UserResponse,
+    WebhookEventDetail,
     WebhookEventSummary,
     WebhookIngestResponse,
 )
@@ -44,6 +49,13 @@ router = APIRouter()
 
 def _json_dumps(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, default=str)
+
+
+def _json_loads(value: str, default: object) -> object:
+    try:
+        return json.loads(value)
+    except (TypeError, json.JSONDecodeError):
+        return default
 
 
 def _latest_strm_job(session: Session, media_item_id: int) -> StrmJob | None:
@@ -75,6 +87,7 @@ def _media_summary(item: MediaItem, session: Session) -> MediaItemSummary:
         input_path=item.input_path,
         output_path=job.output_path if job else None,
         status=job.status if job else item.status,
+        strm_job_id=job.id if job else None,
         error_message=job.error_message if job else None,
         pickcode=item.pickcode,
         filename=item.filename,
@@ -356,12 +369,21 @@ async def test_telegram(_: Annotated[User, Depends(get_current_user)], session: 
     return TestResponse(**result)
 
 
-@router.get("/webhook-events/{event_id}", response_model=WebhookEventSummary)
-def get_webhook_event(event_id: int, _: Annotated[User, Depends(get_current_user)], session: Annotated[Session, Depends(get_session)]) -> WebhookEventSummary:
+@router.get("/webhook-events/{event_id}", response_model=WebhookEventDetail)
+def get_webhook_event(event_id: int, _: Annotated[User, Depends(get_current_user)], session: Annotated[Session, Depends(get_session)]) -> WebhookEventDetail:
     event = session.get(WebhookEvent, event_id)
     if event is None:
         raise HTTPException(status_code=404, detail="Webhook event not found")
-    return _webhook_summary(event)
+    linked = session.exec(select(MediaItem).where(MediaItem.webhook_event_id == event.id)).first()
+    summary = _webhook_summary(event).model_dump()
+    return WebhookEventDetail(
+        **summary,
+        event_type=event.event_type,
+        headers=_json_loads(event.headers_json, {}),
+        raw_body=event.raw_body,
+        parsed_payload=_json_loads(event.parsed_payload_json, {}),
+        linked_media_status=linked.status if linked else None,
+    )
 
 
 @router.post("/webhook-events/{event_id}/reparse", response_model=WebhookIngestResponse)
@@ -407,12 +429,14 @@ def clear_webhook_logs(
     return DeleteResponse(deleted=clear_webhook_events(session))
 
 
-@router.get("/media-items/{item_id}", response_model=MediaItemSummary)
-def get_media_item(item_id: int, _: Annotated[User, Depends(get_current_user)], session: Annotated[Session, Depends(get_session)]) -> MediaItemSummary:
+@router.get("/media-items/{item_id}", response_model=MediaItemDetail)
+def get_media_item(item_id: int, _: Annotated[User, Depends(get_current_user)], session: Annotated[Session, Depends(get_session)]) -> MediaItemDetail:
     item = session.get(MediaItem, item_id)
     if item is None:
         raise HTTPException(status_code=404, detail="Media item not found")
-    return _media_summary(item, session)
+    job = _latest_strm_job(session, item.id or 0)
+    summary = _media_summary(item, session).model_dump()
+    return MediaItemDetail(**summary, webhook_event_id=item.webhook_event_id)
 
 
 @router.delete("/media-items/{item_id}", response_model=DeleteResponse)
@@ -439,3 +463,17 @@ def clear_media_logs(
     session: Annotated[Session, Depends(get_session)],
 ) -> DeleteResponse:
     return DeleteResponse(deleted=clear_media_items(session))
+
+
+@router.get("/system/status", response_model=SystemStatusResponse)
+def system_status(_: Annotated[User, Depends(get_current_user)], session: Annotated[Session, Depends(get_session)]) -> SystemStatusResponse:
+    summary_keys = ["strm.base_url", "strm.output_dir", "strm.url_template", "115.root_path", "logs.retention_days"]
+    return SystemStatusResponse(
+        app_name=settings.app_name,
+        version="0.1.0",
+        python_version=platform.python_version(),
+        database_path=str(settings.db_path),
+        strm_output_dir=get_setting_value(session, "strm.output_dir", "/data/strm"),
+        secret_initialized=settings.secret_key_path.exists(),
+        config_summary={key: get_setting_value(session, key, "") for key in summary_keys},
+    )
