@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -10,6 +11,14 @@ from sqlmodel import Session
 from app.core.config import settings
 from app.db.session import engine, init_db
 from app.services.bootstrap import bootstrap_defaults
+from app.services.log_cleanup_service import cleanup_expired_logs
+
+
+async def cleanup_loop() -> None:
+    while True:
+        await asyncio.sleep(24 * 60 * 60)
+        with Session(engine) as session:
+            cleanup_expired_logs(session)
 
 
 @asynccontextmanager
@@ -17,7 +26,12 @@ async def lifespan(app: FastAPI):
     init_db()
     with Session(engine) as session:
         bootstrap_defaults(session)
-    yield
+        cleanup_expired_logs(session)
+    task = asyncio.create_task(cleanup_loop())
+    try:
+        yield
+    finally:
+        task.cancel()
 
 
 app = FastAPI(title=settings.app_name, lifespan=lifespan)

@@ -10,7 +10,9 @@ from app.core.security import create_access_token, hash_password, verify_passwor
 from app.db.session import get_session
 from app.models.entities import EmbyJob, MediaItem, NotificationLog, StrmFile, StrmJob, User, WebhookEvent
 from app.schemas.api import (
+    BulkDeleteRequest,
     DashboardStats,
+    DeleteResponse,
     LoginRequest,
     MediaItemSummary,
     PaginatedMediaItems,
@@ -26,6 +28,12 @@ from app.schemas.api import (
     WebhookIngestResponse,
 )
 from app.services.emby_service import EmbyClient
+from app.services.log_cleanup_service import (
+    clear_media_items,
+    clear_webhook_events,
+    delete_media_items,
+    delete_webhook_events,
+)
 from app.services.moviepilot_parser import parse_moviepilot_payload
 from app.services.settings_service import get_setting_value, list_settings, serialize_setting, upsert_settings
 from app.services.strm_service import create_strm_from_transfer
@@ -36,13 +44,6 @@ router = APIRouter()
 
 def _json_dumps(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, default=str)
-
-
-def _json_loads(value: str, default: object) -> object:
-    try:
-        return json.loads(value)
-    except (TypeError, json.JSONDecodeError):
-        return default
 
 
 def _latest_strm_job(session: Session, media_item_id: int) -> StrmJob | None:
@@ -353,3 +354,88 @@ async def test_telegram(_: Annotated[User, Depends(get_current_user)], session: 
         get_setting_value(session, "telegram.proxy_url", "") or None,
     )
     return TestResponse(**result)
+
+
+@router.get("/webhook-events/{event_id}", response_model=WebhookEventSummary)
+def get_webhook_event(event_id: int, _: Annotated[User, Depends(get_current_user)], session: Annotated[Session, Depends(get_session)]) -> WebhookEventSummary:
+    event = session.get(WebhookEvent, event_id)
+    if event is None:
+        raise HTTPException(status_code=404, detail="Webhook event not found")
+    return _webhook_summary(event)
+
+
+@router.post("/webhook-events/{event_id}/reparse", response_model=WebhookIngestResponse)
+async def reparse_webhook_event(event_id: int, _: Annotated[User, Depends(get_current_user)], session: Annotated[Session, Depends(get_session)]) -> WebhookIngestResponse:
+    event = session.get(WebhookEvent, event_id)
+    if event is None:
+        raise HTTPException(status_code=404, detail="Webhook event not found")
+    try:
+        raw = json.loads(event.raw_body or "{}")
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid stored JSON: {exc}") from exc
+    parsed = parse_moviepilot_payload(raw)
+    event.parsed_payload_json = _json_dumps(parsed)
+    event.media_title = parsed.get("media_title")
+    event.input_path = parsed.get("input_path")
+    await _process_transfer_event(event, parsed, session)
+    return WebhookIngestResponse(status="processed", id=event.id, process_status=event.process_status)
+
+
+@router.delete("/webhook-events/{event_id}", response_model=DeleteResponse)
+def delete_webhook_event(
+    event_id: int,
+    _: Annotated[User, Depends(get_current_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> DeleteResponse:
+    return DeleteResponse(deleted=delete_webhook_events(session, [event_id]))
+
+
+@router.post("/webhook-events/bulk-delete", response_model=DeleteResponse)
+def bulk_delete_webhook_events(
+    payload: BulkDeleteRequest,
+    _: Annotated[User, Depends(get_current_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> DeleteResponse:
+    return DeleteResponse(deleted=delete_webhook_events(session, payload.ids))
+
+
+@router.post("/webhook-events/clear", response_model=DeleteResponse)
+def clear_webhook_logs(
+    _: Annotated[User, Depends(get_current_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> DeleteResponse:
+    return DeleteResponse(deleted=clear_webhook_events(session))
+
+
+@router.get("/media-items/{item_id}", response_model=MediaItemSummary)
+def get_media_item(item_id: int, _: Annotated[User, Depends(get_current_user)], session: Annotated[Session, Depends(get_session)]) -> MediaItemSummary:
+    item = session.get(MediaItem, item_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Media item not found")
+    return _media_summary(item, session)
+
+
+@router.delete("/media-items/{item_id}", response_model=DeleteResponse)
+def delete_media_item(
+    item_id: int,
+    _: Annotated[User, Depends(get_current_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> DeleteResponse:
+    return DeleteResponse(deleted=delete_media_items(session, [item_id]))
+
+
+@router.post("/media-items/bulk-delete", response_model=DeleteResponse)
+def bulk_delete_media_items(
+    payload: BulkDeleteRequest,
+    _: Annotated[User, Depends(get_current_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> DeleteResponse:
+    return DeleteResponse(deleted=delete_media_items(session, payload.ids))
+
+
+@router.post("/media-items/clear", response_model=DeleteResponse)
+def clear_media_logs(
+    _: Annotated[User, Depends(get_current_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> DeleteResponse:
+    return DeleteResponse(deleted=clear_media_items(session))
