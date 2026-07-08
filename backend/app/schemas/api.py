@@ -39,3 +39,77 @@ class TestResponse(BaseModel):
     ok: bool
     message: str
     details: dict = Field(default_factory=dict)
+
+
+from datetime import datetime
+
+
+class WebhookIngestResponse(BaseModel):
+    status: str
+    id: int | None = None
+    process_status: str | None = None
+    message: str | None = None
+
+
+class WebhookEventSummary(BaseModel):
+    id: int
+    received_at: datetime
+    media_title: str | None
+    input_path: str | None
+    source_ip: str | None
+    parse_status: str
+    process_status: str | None = None
+    error_message: str | None = None
+
+
+class PaginatedWebhookEvents(BaseModel):
+    items: list[WebhookEventSummary]
+    total: int
+    page: int
+    page_size: int
+
+
+class StrmFileResponse(BaseModel):
+    id: int
+    output_path: str
+    source_path: str | None
+    pickcode: str | None
+    playback_url: str | None
+
+
+class MediaItemSummary(BaseModel):
+    id: int
+    created_at: datetime
+    title: str | None
+    input_path: str
+    output_path: str | None
+    status: str
+    strm_files: list[StrmFileResponse] = Field(default_factory=list)
+    error_message: str | None = None
+    pickcode: str | None = None
+    filename: str | None = None
+    media_type: str | None = None
+
+
+class PaginatedMediaItems(BaseModel):
+    items: list[MediaItemSummary]
+    total: int
+    page: int
+    page_size: int
+
+
+class BulkDeleteRequest(BaseModel):
+    ids: list[int]
+
+
+class DeleteResponse(BaseModel):
+    deleted: int
+
+
+class DashboardStats(BaseModel):
+    webhook_today: int
+    webhook_total: int
+    strm_ready: int
+    strm_failed: int
+    recent_errors: list[WebhookEventSummary] = Field(default_factory=list)
+    recent_media: list[MediaItemSummary] = Field(default_factory=list)
