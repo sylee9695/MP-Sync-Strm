@@ -1,0 +1,9 @@
+services:
+  mp-sync-strm:
+    build: .
+    container_name: mp-sync-strm
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/data
