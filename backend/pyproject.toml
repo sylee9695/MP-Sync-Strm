@@ -1,0 +1,27 @@
+[project]
+name = "mp-sync-strm"
+version = "0.1.0"
+description = "MoviePilot webhook collector and STRM automation service"
+requires-python = ">=3.13"
+dependencies = [
+  "fastapi>=0.116.0",
+  "uvicorn[standard]>=0.35.0",
+  "sqlmodel>=0.0.24",
+  "pydantic-settings>=2.10.0",
+  "python-jose[cryptography]>=3.5.0",
+  "passlib[bcrypt]>=1.7.4",
+  "httpx>=0.28.0",
+  "python-multipart>=0.0.20"
+]
+
+[dependency-groups]
+dev = [
+  "pytest>=8.4.0",
+  "pytest-asyncio>=1.0.0",
+  "pytest-cov>=6.2.0"
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+pythonpath = ["."]
