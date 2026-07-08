@@ -1,0 +1,1 @@
+{"name":"mp-sync-strm-frontend","version":"0.1.0","private":true,"type":"module","scripts":{"dev":"vite --host 0.0.0.0","build":"vite build","preview":"vite preview --host 0.0.0.0"},"dependencies":{"@vitejs/plugin-vue":"latest","vite":"latest","vue":"latest","vue-router":"latest","@lucide/vue":"latest"},"devDependencies":{}}
