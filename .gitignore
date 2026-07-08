@@ -1,0 +1,13 @@
+.superpowers/
+data/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+node_modules/
+dist/
+build/
+.env
+.env.*
+!.env.example
+.DS_Store
