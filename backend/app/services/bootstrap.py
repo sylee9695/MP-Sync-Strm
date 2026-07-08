@@ -1,5 +1,7 @@
 import secrets
 
+from pathlib import Path
+
 from sqlmodel import Session, select
 
 from app.core.security import hash_password, load_or_create_secret_key
@@ -21,8 +23,8 @@ DEFAULT_SETTINGS: dict[str, tuple[str, bool]] = {
 }
 
 
-def bootstrap_defaults(session: Session) -> None:
-    load_or_create_secret_key()
+def bootstrap_defaults(session: Session, secret_key_path: Path | None = None) -> None:
+    load_or_create_secret_key(secret_key_path)
     user = session.exec(select(User)).first()
     if user is None:
         session.add(User(username="admin", password_hash=hash_password("admin")))

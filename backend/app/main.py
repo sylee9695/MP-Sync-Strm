@@ -3,6 +3,8 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+
+from app.api.routes import router
 from sqlmodel import Session
 
 from app.core.config import settings
@@ -19,6 +21,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title=settings.app_name, lifespan=lifespan)
+app.include_router(router, prefix=settings.api_prefix)
 
 
 @app.get("/api/health")
