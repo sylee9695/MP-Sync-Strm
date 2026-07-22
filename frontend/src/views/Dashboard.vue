@@ -6,6 +6,17 @@ import { api } from '../api/client'
 const stats = ref(null)
 const error = ref('')
 const loading = ref(false)
+const statusMeta = {
+  strm_ready: { label: '成功', tone: 'success' },
+  strm_failed: { label: '失败', tone: 'error' },
+  parsed: { label: '处理中', tone: 'pending' },
+  skipped: { label: '已跳过', tone: 'muted' }
+}
+
+function displayStatus(status) {
+  if (!status) return { label: '-', tone: 'muted' }
+  return statusMeta[status] || { label: status, tone: 'muted' }
+}
 
 async function load() {
   loading.value = true
@@ -36,7 +47,7 @@ onMounted(load)
       <div class="card"><div class="muted">STRM 失败</div><div class="stat-value status-error">{{ stats?.strm_failed ?? 0 }}</div></div>
     </div>
     <div class="grid two-col section-gap">
-      <div class="card"><h2>最近入库</h2><div class="table-wrap"><table><thead><tr><th>媒体标题</th><th>状态</th></tr></thead><tbody><tr v-for="item in stats?.recent_media || []" :key="item.id"><td>{{ item.title || '-' }}</td><td>{{ item.status }}</td></tr><tr v-if="!stats?.recent_media?.length"><td colspan="2" class="muted">暂无记录</td></tr></tbody></table></div></div>
+      <div class="card"><h2>最近入库</h2><div class="table-wrap"><table><thead><tr><th>媒体标题</th><th>状态</th></tr></thead><tbody><tr v-for="item in stats?.recent_media || []" :key="item.id"><td>{{ item.title || '-' }}</td><td><span :class="['status-badge', `status-${displayStatus(item.status).tone}`]">{{ displayStatus(item.status).label }}</span></td></tr><tr v-if="!stats?.recent_media?.length"><td colspan="2" class="muted">暂无记录</td></tr></tbody></table></div></div>
       <div class="card"><h2>最近错误</h2><div class="table-wrap"><table><thead><tr><th>媒体标题</th><th>错误</th></tr></thead><tbody><tr v-for="item in stats?.recent_errors || []" :key="item.id"><td>{{ item.media_title || '-' }}</td><td class="error">{{ item.error_message || '-' }}</td></tr><tr v-if="!stats?.recent_errors?.length"><td colspan="2" class="muted">暂无错误</td></tr></tbody></table></div></div>
     </div>
   </section>

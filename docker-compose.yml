@@ -1,6 +1,7 @@
 services:
   mp-sync-strm:
     build: .
+    image: mp-sync-strm:latest
     container_name: mp-sync-strm
     restart: unless-stopped
     ports:

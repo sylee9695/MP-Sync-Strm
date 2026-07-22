@@ -43,10 +43,13 @@ def test_webhook_ignores_non_transfer_and_does_not_store():
 
 
 def test_transfer_complete_creates_records_and_strm(tmp_path: Path, monkeypatch):
+    sent_messages: list[str] = []
+
     async def fake_refresh(self, server_url, api_key, library_id=None):
         return {"ok": True, "message": "refreshed", "details": {}}
 
     async def fake_send(self, bot_token, chat_id, message, proxy_url=None):
+        sent_messages.append(message)
         return {"ok": True, "message": "sent", "details": {"message": message}}
 
     monkeypatch.setattr(EmbyClient, "refresh", fake_refresh)
@@ -72,3 +75,8 @@ def test_transfer_complete_creates_records_and_strm(tmp_path: Path, monkeypatch)
     assert (tmp_path / "Movies/Replay (2024)/Replay.2024.strm").exists()
     assert media["total"] == 1
     assert media["items"][0]["title"] == "Replay"
+    assert sent_messages[0].startswith("✅ STRM 生成成功\n")
+    assert "🎬 媒体：Replay" in sent_messages[0]
+    assert "📄 STRM 文件：\n" in sent_messages[0]
+    assert "🔄 Emby：刷新成功" in sent_messages[0]
+    assert "strm_ready" not in sent_messages[0]

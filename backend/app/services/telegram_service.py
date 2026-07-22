@@ -1,9 +1,11 @@
 import httpx
 
+from app.services.notification_service import format_telegram_test_notification
+
 
 class TelegramNotifier:
     async def test(self, bot_token: str, chat_id: str, proxy_url: str | None = None) -> dict:
-        return await self.send(bot_token, chat_id, "MP Sync Strm 测试通知", proxy_url)
+        return await self.send(bot_token, chat_id, format_telegram_test_notification(), proxy_url)
 
     async def send(self, bot_token: str, chat_id: str, message: str, proxy_url: str | None = None) -> dict:
         if not bot_token or not chat_id:

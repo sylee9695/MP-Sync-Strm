@@ -19,9 +19,13 @@ async function request(path, options = {}) {
   if (token) headers.set('Authorization', `Bearer ${token}`)
   const response = await fetch(`/api${path}`, { ...options, headers })
   const text = await response.text()
-  const data = text ? JSON.parse(text) : null
+  const contentType = response.headers.get('content-type') || ''
+  const isJson = contentType.includes('application/json')
+  const data = text ? (isJson ? JSON.parse(text) : text) : null
   if (!response.ok) {
-    const message = data?.detail || data?.message || `HTTP ${response.status}`
+    const message = isJson
+      ? data?.detail || data?.message || `HTTP ${response.status}`
+      : data || `HTTP ${response.status}`
     throw new Error(message)
   }
   return data

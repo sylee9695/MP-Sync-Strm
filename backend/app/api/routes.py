@@ -1,6 +1,6 @@
 import json
 import platform
-from datetime import date, datetime, time, timezone
+from datetime import datetime, time, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
@@ -40,6 +40,7 @@ from app.services.log_cleanup_service import (
     delete_webhook_events,
 )
 from app.services.moviepilot_parser import parse_moviepilot_payload
+from app.services.notification_service import format_strm_notification
 from app.services.settings_service import get_setting_value, list_settings, serialize_setting, upsert_settings
 from app.services.strm_service import create_strm_from_transfer
 from app.services.telegram_service import TelegramNotifier
@@ -56,6 +57,12 @@ def _json_loads(value: str, default: object) -> object:
         return json.loads(value)
     except (TypeError, json.JSONDecodeError):
         return default
+
+
+def _as_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
 
 
 def _latest_strm_job(session: Session, media_item_id: int) -> StrmJob | None:
@@ -107,21 +114,6 @@ def _webhook_summary(event: WebhookEvent) -> WebhookEventSummary:
         process_status=event.process_status,
         error_message=event.error_message,
     )
-
-
-def _notification_message(event: WebhookEvent, media_item: MediaItem, strm_job: StrmJob | None, emby_job: EmbyJob | None) -> str:
-    parts = [
-        f"媒体: {media_item.title or media_item.filename}",
-        f"入库路径: {media_item.input_path}",
-        f"STRM: {strm_job.status if strm_job else 'skipped'}",
-    ]
-    if strm_job and strm_job.output_path:
-        parts.append(f"输出路径: {strm_job.output_path}")
-    if strm_job and strm_job.error_message:
-        parts.append(f"错误: {strm_job.error_message}")
-    if emby_job:
-        parts.append(f"Emby: {emby_job.status}")
-    return "\n".join(parts)
 
 
 async def _trigger_emby_refresh(session: Session, trigger: str) -> EmbyJob | None:
@@ -185,7 +177,7 @@ async def _process_transfer_event(event: WebhookEvent, parsed: dict, session: Se
     emby_job = None
     if strm_job is not None and strm_job.status == "strm_ready":
         emby_job = await _trigger_emby_refresh(session, f"strm_job:{strm_job.id}")
-    await _send_notification(session, _notification_message(event, media_item, strm_job, emby_job))
+    await _send_notification(session, format_strm_notification(event, media_item, strm_job, emby_job))
 
 
 @router.post("/auth/login", response_model=TokenResponse)
@@ -336,9 +328,9 @@ def list_media_items(
 
 @router.get("/dashboard", response_model=DashboardStats)
 def dashboard(_: Annotated[User, Depends(get_current_user)], session: Annotated[Session, Depends(get_session)]) -> DashboardStats:
-    today_start = datetime.combine(date.today(), time.min, tzinfo=timezone.utc)
+    today_start = datetime.combine(datetime.now(timezone.utc).date(), time.min, tzinfo=timezone.utc)
     all_events = list(session.exec(select(WebhookEvent)).all())
-    today_count = len([event for event in all_events if event.received_at >= today_start])
+    today_count = len([event for event in all_events if _as_utc(event.received_at) >= today_start])
     ready_count = session.exec(select(func.count()).select_from(StrmJob).where(StrmJob.status == "strm_ready")).one()
     failed_count = session.exec(select(func.count()).select_from(StrmJob).where(StrmJob.status == "strm_failed")).one()
     errors = session.exec(select(WebhookEvent).where(WebhookEvent.error_message.is_not(None)).order_by(WebhookEvent.received_at.desc()).limit(5)).all()
